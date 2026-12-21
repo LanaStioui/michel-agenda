@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<!-- Version 6.13.5 : l'agenda de Michel sur l'iPhone (lecture seule).
+     Ce fichier est rangé dans l'appli Mac, qui l'envoie elle-même dans le dépôt michel-agenda sous le nom index.html.
+     Il lit planning.json (envoyé par l'appli) et dessine le Planning comme sur le Mac, aux couleurs du thème choisi.
+     Adresse avec #semaine ou #mois : ouvre directement cette vue (pour le widget). -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Planning">
+<link rel="apple-touch-icon" href="icone.png">
+<link rel="manifest" href="manifest.json">
+<title>Planning</title>
+<style>
+  :root {
+    --fondHaut:#F6FAFF; --fondBas:#EEF0FF; --carte:rgba(255,255,255,.75); --liseret:#CCCCFF;
+    --texte:#23264A; --titre:#6A6FB8; --encre:#1B1D3A; --titreCarte:#6A6FB8;
+    --pervenche:#CCCCFF; --surPervenche:#1B1D3A; --onglet:rgba(204,204,255,.55);
+    --barre:#6A6FB8; --piste:#E6E8FB; --aujourdhui:#6A6FB8; --doux:#F0F2FF; --papier:#FFFFFF;
+    --fait:#9EA2C8; --rdv:#4A4E7A;
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html { -webkit-text-size-adjust:100%; }
+  body {
+    margin:0; min-height:100vh; color:var(--texte);
+    font-family:-apple-system, "SF Pro Text", system-ui, sans-serif; font-size:20px;
+    background:linear-gradient(var(--fondHaut), var(--fondBas)) fixed;
+    padding:calc(env(safe-area-inset-top) + 12px) 14px calc(env(safe-area-inset-bottom) + 24px);
+    transition:background .4s, color .4s;
+    user-select:none; -webkit-user-select:none;
+  }
+  .carte { background:var(--carte); border:1px solid var(--liseret); border-radius:18px; }
+  /* Jour / Semaine / Mois */
+  #pastilles { display:flex; gap:4px; padding:4px; margin:0 auto 14px; width:max-content; border-radius:16px; }
+  #pastilles button {
+    font:inherit; font-size:19px; border:0; background:transparent; color:var(--texte);
+    padding:8px 18px; border-radius:12px;
+  }
+  #pastilles button.choisie { background:var(--onglet); color:var(--surPervenche); font-weight:600; }
+  .entete { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
+  .entete h1 { flex:1; margin:0; text-align:center; font-size:26px; font-weight:600; color:var(--encre); }
+  .fleche {
+    width:44px; height:44px; border-radius:50%; border:0; font-size:22px; font-weight:600;
+    background:var(--doux); color:var(--titre);
+  }
+  .aujourdhuiBtn { font:inherit; font-size:16px; border:0; border-radius:12px; padding:6px 12px;
+    background:var(--pervenche); color:var(--surPervenche); }
+  .shabbat { text-align:center; color:var(--titre); font-size:21px; font-weight:500; margin:2px 0 4px; }
+  .fete { text-align:center; color:var(--titre); font-size:20px; }
+  .heures { text-align:center; font-size:20px; font-variant-numeric:tabular-nums; margin:2px 0; }
+  .bloc { padding:14px 16px; margin-top:12px; }
+  .bloc h2 { margin:0 0 6px; font-size:17px; font-weight:600; color:var(--titreCarte); }
+  .vide { color:var(--titre); font-size:21px; padding:6px 0; }
+  /* une tâche de la vue Jour : la case, le nom, l'étiquette de la matière */
+  .tache { display:flex; align-items:flex-start; gap:12px; padding:8px 0; }
+  .case { flex:none; width:24px; height:24px; border-radius:7px; border:2px solid; margin-top:2px;
+    display:flex; align-items:center; justify-content:center; color:#fff; font-size:15px; font-weight:700; }
+  .nom { flex:1; font-size:22px; line-height:1.25; }
+  .fait .nom { color:var(--fait); text-decoration:line-through; }
+  .rendu { font-size:16px; color:var(--titre); margin-left:6px; white-space:nowrap; }
+  .etiquette { flex:none; font-size:16px; padding:3px 9px; border-radius:8px; margin-top:2px; max-width:42%; }
+  .rdvLigne { display:flex; gap:10px; align-items:baseline; font-size:22px; padding:6px 0; }
+  .rdvLigne .h { font-variant-numeric:tabular-nums; color:var(--titre); }
+  .rdvLigne .hebdo { margin-left:auto; color:var(--fait); font-size:16px; }
+  .barre { display:flex; align-items:center; gap:10px; margin-top:10px; }
+  .piste { flex:1; height:7px; border-radius:4px; background:var(--piste); overflow:hidden; }
+  .piste div { height:100%; background:var(--barre); border-radius:4px; }
+  .compte { font-size:16px; color:var(--titre); font-variant-numeric:tabular-nums; }
+  /* Semaine : un jour par ligne (sur le téléphone, 7 colonnes seraient illisibles) */
+  .jourSem { padding:10px 12px; margin-top:10px; border-radius:14px; border:1px solid var(--liseret); background:var(--carte); }
+  .jourSem.repos { background:transparent; border-style:dashed; }
+  .jourSem.ferme { opacity:.5; }
+  .jourSem.auj, .caseMois.auj { border:2px solid var(--aujourdhui); border-style:solid; }
+  .jourSem .titreJour { font-size:19px; color:var(--titre); display:flex; flex-wrap:wrap; gap:4px 12px; align-items:baseline; }
+  .jourSem.auj .titreJour { color:var(--encre); font-weight:600; }
+  .jourSem .infos { font-size:16px; color:var(--titre); }
+  .blocs { display:flex; flex-direction:column; gap:6px; margin-top:6px; }
+  .blocT { padding:7px 10px; border-radius:10px; border:1.5px solid transparent; }
+  .blocT .n { font-size:19px; font-weight:500; }
+  .blocT .m { font-size:15px; color:var(--rdv); }
+  .blocT.fait { opacity:.55; }
+  .blocT.fait .n { color:var(--fait); text-decoration:line-through; }
+  .blocR { padding:6px 10px; border-radius:10px; border:1px dashed var(--fait); color:var(--rdv); font-size:18px; }
+  .blocR .h { font-variant-numeric:tabular-nums; margin-right:8px; }
+  /* Mois */
+  .lettres, .grille { display:grid; grid-template-columns:repeat(7, 1fr); gap:4px; }
+  .lettres div { text-align:center; font-size:15px; color:var(--titre); padding-bottom:4px; }
+  .caseMois { min-height:72px; padding:4px; border-radius:10px; background:var(--carte); border:1px solid var(--liseret); overflow:hidden; }
+  .caseMois.samedi { opacity:.45; }
+  .caseMois .num { font-size:18px; }
+  .caseMois.auj .num { font-weight:700; }
+  .caseMois .mf { font-size:11px; color:var(--titre); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .trait { height:7px; border-radius:4px; margin-top:3px; }
+  .plus { font-size:12px; color:var(--titre); }
+  #maj { text-align:center; font-size:14px; color:var(--titre); margin-top:20px; }
+  #phrase { text-align:center; font-style:italic; color:var(--titre); font-size:20px; padding:10px 4px; }
+  #contenu { transition:opacity .18s; }
+</style>
+</head>
+<body>
+<div id="pastilles" class="carte">
+  <button data-vue="jour">Jour</button><button data-vue="semaine">Semaine</button><button data-vue="mois">Mois</button>
+</div>
+<div id="contenu"><div class="vide" style="text-align:center">Chargement…</div></div>
+<div id="maj"></div>
+
+<script>
+"use strict";
+let donnees = null;
+let vue = (location.hash.replace("#", "") || "jour");
+if (!["jour", "semaine", "mois"].includes(vue)) vue = "jour";
+let choisi = midi(new Date());
+
+const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
+const JOURS_COURTS = ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"];
+const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+
+function midi(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12); }
+function plus(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return midi(x); }
+function cle(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+function memeJour(a, b) { return cle(a) === cle(b); }
+function estAuj(d) { return memeJour(d, new Date()); }
+function debutSemaine(d) { return plus(d, -d.getDay()); }
+function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function jour(d) { return (donnees && donnees.jours[cle(d)]) || {}; }
+function mat(m) { return (donnees && (donnees.matieres[m] || donnees.matieres[""])) || { nom: "", forte: "888888", pale: "EEEEEE", foncee: "555555" }; }
+function hex(h, op) {
+  if (op === undefined || op >= 1) return "#" + h;
+  const n = parseInt(h, 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${op})`;
+}
+// à faire d'abord, puis faites (déjà dans cet ordre dans le fichier, comme sur le Mac)
+function taches(d) { return jour(d).taches || []; }
+
+// ----- les couleurs du thème choisi dans l'appli -----
+function appliquerTheme(t) {
+  if (!t) return;
+  const r = document.documentElement.style;
+  const roles = { fondHaut: "fondHaut", fondBas: "fondBas", liseret: "liseret", texte: "texte", titre: "titre", encre: "encre",
+    titreCarte: "titreCarte", pervenche: "pervenche", surPervenche: "surPervenche", barre: "barre", piste: "piste",
+    aujourdhui: "aujourdhui", doux: "doux", papier: "papier", fait: "fait", rendezVous: "rdv" };
+  for (const [k, v] of Object.entries(roles)) if (t[k]) r.setProperty("--" + v, "#" + t[k]);
+  r.setProperty("--carte", hex(t.carte, t.opaciteCarte));
+  r.setProperty("--onglet", hex(t.pervenche, t.opaciteOnglet));
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#" + t.fondHaut);
+}
+
+// ----- en-tête : flèches + titre -----
+function entete(titre, pas) {
+  const btnAuj = estAuj(choisi) && vue === "jour" ? "" : `<button class="aujourdhuiBtn" onclick="allerAujourdhui()">Aujourd'hui</button>`;
+  return `<div class="entete">
+    <button class="fleche" onclick="avancer(${-pas})" aria-label="Précédent">‹</button>
+    <h1>${titre}</h1>${btnAuj}
+    <button class="fleche" onclick="avancer(${pas})" aria-label="Suivant">›</button></div>`;
+}
+
+function barre(liste) {
+  const faites = liste.filter(t => t.fait).length, total = liste.length;
+  const pc = total ? (faites / total * 100) : 0;
+  return `<div class="barre"><div class="piste"><div style="width:${pc}%"></div></div><span class="compte">${faites}/${total}</span></div>`;
+}
+
+// ----- vue Jour -----
+function vueJour() {
+  const d = choisi, j = jour(d), sam = d.getDay() === 6, ven = d.getDay() === 5;
+  let h = entete(sam ? "Shabbat " + d.getDate() + " " + MOIS[d.getMonth()]
+                     : cap(JOURS[d.getDay()]) + " " + d.getDate() + " " + MOIS[d.getMonth()], 1);
+  if (ven || sam) {
+    const v = ven ? d : plus(d, -1), jv = jour(v), js = jour(plus(v, 1));
+    const paracha = jv.paracha || js.paracha;
+    const lieu = jv.lieu || js.lieu;
+    h += `<div class="shabbat">Shabbat${paracha ? " " + esc(paracha) : ""}${lieu ? " · " + esc(lieu) : ""}</div>`;
+  }
+  if (j.fete) h += `<div class="fete">✦ ${esc(j.fete)}</div>`;
+  const heures = [j.entree && "Entrée " + j.entree, j.sortie && "Sortie " + j.sortie].filter(Boolean).join(" · ");
+  if (heures) h += `<div class="heures">${heures}</div>`;
+  const rdv = j.rdv || [];
+  if (rdv.length) {
+    h += `<div class="carte bloc"><h2>Rendez-vous</h2>` + rdv.map(r =>
+      `<div class="rdvLigne"><span class="h">${esc(r.heure)}</span><span>${esc(r.nom)}</span>${r.hebdo ? '<span class="hebdo">↻</span>' : ""}</div>`).join("") + `</div>`;
+  }
+  const liste = taches(d);
+  h += `<div class="carte bloc"><h2>Tâches</h2>`;
+  if (!liste.length) {
+    const ph = phraseDuJour(cle(d));
+    h += ph ? `<div id="phrase">${esc(ph.texte)}${ph.source ? "<br><small>" + esc(ph.source) + "</small>" : ""}</div>`
+            : `<div class="vide">Rien de prévu ce jour-là</div>`;
+  }
+  for (const t of liste) {
+    const m = mat(t.matiere);
+    const etiquette = t.matiere ? `<span class="etiquette" style="background:#${m.pale}">${esc(m.nom)}${t.genre === "devoir" ? " · à rendre" : ""}</span>` : "";
+    h += `<div class="tache ${t.fait ? "fait" : ""}">
+      <span class="case" style="border-color:#${m.forte};background:${t.fait ? "#" + m.forte : "transparent"}">${t.fait ? "✓" : ""}</span>
+      <span class="nom">${esc(t.nom)}${t.rendu ? `<span class="rendu">${esc(t.rendu)}</span>` : ""}</span>${etiquette}</div>`;
+  }
+  if (liste.length) h += barre(liste);
+  return h + `</div>`;
+}
+
+// ----- vue Semaine -----
+function blocTache(t) {
+  const m = mat(t.matiere), devoir = t.genre === "devoir";
+  // exercice (devoir) = surligné ; cours et tâches = encadrés
+  const style = devoir ? `background:#${m.pale}` : `background:var(--papier);border-color:#${m.forte}`;
+  return `<div class="blocT ${t.fait ? "fait" : ""}" style="${style}">
+    <div class="n">${esc(t.nom)}${t.rendu ? `<span class="rendu">${esc(t.rendu)}</span>` : ""}</div>
+    ${t.matiere ? `<div class="m">${esc(m.nom)}</div>` : ""}</div>`;
+}
+function vueSemaine() {
+  const debut = debutSemaine(choisi), fin = plus(debut, 6);
+  const tout = [];
+  for (let i = 0; i < 7; i++) tout.push(...taches(plus(debut, i)));
+  let h = entete(debut.getDate() + " – " + fin.getDate() + " " + MOIS[fin.getMonth()], 7);
+  h += barre(tout);
+  for (let i = 0; i < 7; i++) {
+    const d = plus(debut, i), j = jour(d), sam = d.getDay() === 6, ven = d.getDay() === 5;
+    const repos = sam || ven || j.yomtov, ferme = sam || j.yomtov;
+    let infos = [];
+    if (ven) {
+      infos.push("Shabbat" + (jour(plus(d, 1)).paracha ? " " + esc(jour(plus(d, 1)).paracha) : ""));
+      if (j.entree) infos.push("Entrée " + j.entree);
+      if (j.lieu) infos.push(esc(j.lieu));
+    }
+    if (sam && j.sortie) infos.push("Sortie " + j.sortie);
+    if (j.fete) infos.push("✦ " + esc(j.fete));
+    h += `<div class="jourSem ${repos ? "repos" : ""} ${ferme ? "ferme" : ""} ${estAuj(d) ? "auj" : ""}" onclick="ouvrirJour('${cle(d)}')">
+      <div class="titreJour"><span>${sam ? "Shabbat" : JOURS_COURTS[d.getDay()] + " " + d.getDate()}</span>
+      ${infos.length ? `<span class="infos">${infos.join(" · ")}</span>` : ""}</div>
+      <div class="blocs">${(j.rdv || []).map(r => `<div class="blocR"><span class="h">${esc(r.heure)}</span>${esc(r.nom)}</div>`).join("")}
+      ${taches(d).map(blocTache).join("")}</div></div>`;
+  }
+  return h;
+}
+
+// ----- vue Mois -----
+function vueMois() {
+  const premier = new Date(choisi.getFullYear(), choisi.getMonth(), 1, 12);
+  const nb = new Date(choisi.getFullYear(), choisi.getMonth() + 1, 0).getDate();
+  let h = entete(cap(MOIS[premier.getMonth()]) + " " + premier.getFullYear(), 1);
+  h += `<div class="lettres">${["D", "L", "M", "M", "J", "V", "S"].map(l => `<div>${l}</div>`).join("")}</div><div class="grille">`;
+  for (let i = 0; i < premier.getDay(); i++) h += `<div></div>`;
+  for (let n = 1; n <= nb; n++) {
+    const d = new Date(premier.getFullYear(), premier.getMonth(), n, 12), j = jour(d);
+    const devoirs = taches(d).filter(t => t.genre === "devoir");
+    h += `<div class="caseMois ${d.getDay() === 6 ? "samedi" : ""} ${estAuj(d) ? "auj" : ""}" onclick="ouvrirJour('${cle(d)}')">
+      <div class="num">${n}</div>${j.fete ? `<div class="mf">${esc(j.fete)}</div>` : ""}
+      ${devoirs.slice(0, 3).map(t => `<div class="trait" style="background:#${mat(t.matiere).forte}"></div>`).join("")}
+      ${devoirs.length > 3 ? `<div class="plus">+ ${devoirs.length - 3}</div>` : ""}</div>`;
+  }
+  return h + `</div>`;
+}
+
+function cap(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
+
+// la phrase du jour : la même méthode que le widget du bureau (FNV), pour avoir la même phrase
+function phraseDuJour(jourTexte) {
+  const ph = (donnees && donnees.phrases) || [];
+  if (!ph.length) return null;
+  let e = 14695981039346656037n;
+  for (const o of new TextEncoder().encode(jourTexte)) { e ^= BigInt(o); e = (e * 1099511628211n) & 0xFFFFFFFFFFFFFFFFn; }
+  return ph[Number(e % BigInt(ph.length))];
+}
+
+// ----- dessiner, naviguer -----
+function dessiner() {
+  document.querySelectorAll("#pastilles button").forEach(b => b.classList.toggle("choisie", b.dataset.vue === vue));
+  if (!donnees) return;
+  const c = document.getElementById("contenu");
+  c.innerHTML = vue === "jour" ? vueJour() : vue === "semaine" ? vueSemaine() : vueMois();
+}
+function changer(fn) {
+  const c = document.getElementById("contenu");
+  c.style.opacity = 0;
+  setTimeout(() => { fn(); dessiner(); c.style.opacity = 1; }, 150);
+}
+function avancer(n) {
+  changer(() => {
+    if (vue === "mois") choisi = new Date(choisi.getFullYear(), choisi.getMonth() + (n < 0 ? -1 : 1), 1, 12);
+    else choisi = plus(choisi, n);
+  });
+}
+function allerAujourdhui() { changer(() => { choisi = midi(new Date()); }); }
+function ouvrirJour(texte) {
+  const [a, m, j] = texte.split("-").map(Number);
+  changer(() => { choisi = new Date(a, m - 1, j, 12); vue = "jour"; history.replaceState(null, "", "#jour"); window.scrollTo(0, 0); });
+}
+document.querySelectorAll("#pastilles button").forEach(b => b.onclick = () => changer(() => {
+  vue = b.dataset.vue; history.replaceState(null, "", "#" + vue);
+}));
+window.addEventListener("hashchange", () => {
+  const h = location.hash.replace("#", "");
+  if (["jour", "semaine", "mois"].includes(h) && h !== vue) changer(() => { vue = h; });
+});
+
+// glisser le doigt : jour (ou semaine, ou mois) suivant / précédent
+let x0 = null, y0 = null;
+document.addEventListener("touchstart", e => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+document.addEventListener("touchend", e => {
+  if (x0 === null) return;
+  const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+  x0 = null;
+  if (Math.abs(dx) > 60 && Math.abs(dx) > 1.5 * Math.abs(dy)) {
+    const pas = vue === "jour" ? 1 : vue === "semaine" ? 7 : 1;
+    avancer(dx < 0 ? pas : -pas);
+  }
+}, { passive: true });
+
+// ----- lire planning.json (toujours la dernière version, pas celle en cache) -----
+async function charger() {
+  try {
+    const r = await fetch("planning.json?t=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    donnees = await r.json();
+    appliquerTheme(donnees.theme);
+    if (donnees.maj) {
+      const d = new Date(donnees.maj);
+      document.getElementById("maj").textContent = "Mis à jour " + (estAuj(d) ? "à " : "le " + d.getDate() + " " + MOIS[d.getMonth()] + " à ")
+        + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+    }
+    dessiner();
+  } catch (e) {
+    if (!donnees) document.getElementById("contenu").innerHTML = `<div class="vide" style="text-align:center">Pas de planning pour l'instant (pas d'internet ?)</div>`;
+  }
+}
+// quand on revient sur la page (appli rouverte depuis l'écran d'accueil) : on relit, et « aujourd'hui » suit la date
+document.addEventListener("visibilitychange", () => { if (!document.hidden) charger(); });
+dessiner();
+charger();
+</script>
+<meta name="theme-color" content="#F6FAFF">
+</body>
+</html>
